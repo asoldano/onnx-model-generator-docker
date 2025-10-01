@@ -7,3 +7,7 @@ torch==2.5.1
 transformers==4.52.4
 requests==2.32.3
 huggingface-hub==0.33.1
+
+# Testing dependencies
+pytest==7.4.3
+pytest-cov==4.1.0

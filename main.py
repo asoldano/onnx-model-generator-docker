@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 import tempfile
 import shutil
@@ -16,8 +17,13 @@ app = Flask(__name__)
 SUPPORTED_PRECISIONS = ['fp16', 'fp32', 'int4', 'int8']
 SUPPORTED_EXECUTION_PROVIDERS = ['cpu', 'cuda', 'rocm', 'dml', 'webgpu', 'NvTensorRtRtx']
 MAX_MODEL_SIZE = 50 * 1024 * 1024 * 1024  # 50GB limit
-TEMP_DIR = '/app/tmp'
-OUTPUT_DIR = '/app/outputs'
+TEMP_DIR = os.environ.get('TEMP_DIR', '/app/tmp')
+OUTPUT_DIR = os.environ.get('OUTPUT_DIR', '/app/outputs')
+
+# Model name validation pattern - allows alphanumeric, dots, hyphens, underscores, and forward slashes
+# Supports formats like: "gpt2", "microsoft/phi-2", "meta-llama/Llama-3.2-1B-Instruct"
+MODEL_NAME_PATTERN = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._/-]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$')
+MAX_MODEL_NAME_LENGTH = 200  # Reasonable limit to prevent abuse
 
 # Valid precision + execution provider combinations (from error message)
 VALID_COMBINATIONS = [
@@ -53,7 +59,33 @@ def generate_model():
         # Validate required parameters
         if not model_name:
             return jsonify({"error": "model parameter is required"}), 400
-        
+
+        # Validate model name format (security critical)
+        if not isinstance(model_name, str):
+            return jsonify({"error": "model parameter must be a string"}), 400
+
+        if len(model_name) > MAX_MODEL_NAME_LENGTH:
+            return jsonify({
+                "error": f"model name too long. Maximum length: {MAX_MODEL_NAME_LENGTH} characters"
+            }), 400
+
+        if not MODEL_NAME_PATTERN.match(model_name):
+            return jsonify({
+                "error": "Invalid model name format. Use alphanumeric characters, dots, hyphens, underscores, and forward slashes only. Examples: 'gpt2', 'microsoft/phi-2'"
+            }), 400
+
+        # Prevent path traversal attacks
+        if '..' in model_name or model_name.startswith('/') or model_name.endswith('/'):
+            return jsonify({
+                "error": "Invalid model name: path traversal patterns not allowed"
+            }), 400
+
+        # Prevent multiple consecutive slashes
+        if '//' in model_name:
+            return jsonify({
+                "error": "Invalid model name: consecutive slashes not allowed"
+            }), 400
+
         # Validate precision
         if precision not in SUPPORTED_PRECISIONS:
             return jsonify({
