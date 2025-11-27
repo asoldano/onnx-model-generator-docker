@@ -1,8 +1,11 @@
+gunicorn==23.0.0
 flask==3.0.3
 onnxruntime-genai==0.8.2
 onnxruntime==1.22.0
+onnx==1.18.0
 torch>=2.5.0
 transformers==4.52.4
+huggingface-hub==0.33.1
 pytest==7.4.3
 pytest-cov==4.1.0
 Flask-Limiter==3.5.1
