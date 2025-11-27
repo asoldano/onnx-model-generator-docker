@@ -69,14 +69,17 @@ Expected response:
 ### Health Check
 - **GET** `/health`
 - Returns service status
+- **Not rate limited**
 
 ### List Available Models
 - **GET** `/models`
 - Returns list of supported model architectures
+- **Rate limited**: 30 requests per minute per IP
 
 ### Generate ONNX Model
 - **POST** `/generate`
 - Converts a HuggingFace model to ONNX format
+- **Rate limited**: 5 requests per minute per IP
 
 #### Request Body:
 ```json
@@ -237,6 +240,48 @@ docker exec -it onnx-generator /bin/bash
 - **Non-root User**: The container runs as a non-root user (`appuser`) for security.
 - **File Permissions**: Proper file permissions are set to prevent unauthorized access.
 - **Network**: The service only exposes necessary ports (8080 for API).
+- **Rate Limiting**: Prevents abuse and DoS attacks with per-IP request limits.
+- **Input Validation**: Comprehensive validation prevents injection and path traversal attacks.
+
+## Rate Limiting
+
+The service implements rate limiting to prevent abuse and ensure fair usage:
+
+### Rate Limits
+- **`/generate` endpoint**: 5 requests per minute per IP
+- **`/models` endpoint**: 30 requests per minute per IP  
+- **`/health` endpoint**: No rate limiting (for monitoring)
+
+### Rate Limit Headers
+All rate-limited responses include RFC 6585 compliant headers:
+```http
+X-RateLimit-Limit: 5
+X-RateLimit-Remaining: 3
+X-RateLimit-Reset: 1704067200
+```
+
+### Rate Limit Exceeded Response
+When rate limits are exceeded:
+```json
+{
+  "error": "Rate limit exceeded",
+  "message": "Too many requests. Maximum 5 requests per 60 seconds.",
+  "retry_after": 45
+}
+```
+
+### Configuration
+Rate limiting can be configured via environment variables:
+- `RATE_LIMIT_ENABLED`: Enable/disable rate limiting (default: `true`)
+- `RATE_LIMIT_GENERATE`: Max requests per minute for `/generate` (default: `5`)
+- `RATE_LIMIT_MODELS`: Max requests per minute for `/models` (default: `30`)
+- `RATE_LIMIT_WINDOW`: Time window in seconds (default: `60`)
+
+### Proxy Support
+The service correctly handles proxies and load balancers:
+- Checks `X-Forwarded-For` header first
+- Falls back to `X-Real-IP` header
+- Uses `request.remote_addr` as final fallback
 
 ## Supported Models
 
@@ -301,4 +346,4 @@ Note: Not all HuggingFace models are supported. The `/models` endpoint can help 
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-This project is provided as-is for educational and development purposes. Please ensure compliance with HuggingFace's terms of service and the licenses of any models you convert. 
+This project is provided as-is for educational and development purposes. Please ensure compliance with HuggingFace's terms of service and the licenses of any models you convert.

@@ -6,10 +6,14 @@ import pytest
 import sys
 import os
 import tempfile
+from unittest.mock import patch
 
 # Set temp directories to local paths before importing main
 os.environ['TEMP_DIR'] = tempfile.gettempdir()
 os.environ['OUTPUT_DIR'] = tempfile.gettempdir()
+
+# Disable rate limiting for validation tests
+os.environ['RATE_LIMIT_ENABLED'] = 'false'
 
 # Add the parent directory to the path so we can import main
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -32,8 +32,11 @@ This is a Dockerized REST API service that converts HuggingFace models to ONNX f
 # Run validation tests
 pytest test_validation.py -v
 
-# Run with coverage
-pytest test_validation.py --cov=main --cov-report=term
+# Run rate limiting tests
+pytest test_rate_limiting.py -v
+
+# Run all tests with coverage
+pytest test_validation.py test_rate_limiting.py --cov=main --cov-report=term
 ```
 
 ### Build Docker image

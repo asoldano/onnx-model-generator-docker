@@ -55,6 +55,57 @@ Added:
 
 Added test commands to the "Common Commands" section.
 
+### 5. Rate Limiting Implementation (NEW)
+
+**Added comprehensive rate limiting** to prevent abuse and DoS attacks:
+
+**Rate limiting configuration** (lines 18-23):
+- `RATE_LIMIT_ENABLED`: Enable/disable rate limiting (default: true)
+- `RATE_LIMIT_GENERATE`: Max requests per minute for `/generate` (default: 5)
+- `RATE_LIMIT_MODELS`: Max requests per minute for `/models` (default: 30)
+- `RATE_LIMIT_WINDOW`: Time window in seconds (default: 60)
+
+**Rate limiting functions** (lines 46-86):
+- `get_client_ip()`: Handles proxies and load balancers
+- `check_rate_limit()`: Sliding window rate limiting algorithm
+- `add_rate_limit_headers()`: Adds RFC 6585 compliant headers
+
+**Applied to endpoints**:
+- ✅ `/generate`: 5 requests per minute (resource-intensive)
+- ✅ `/models`: 30 requests per minute (lightweight)
+- ✅ `/health`: No rate limiting (for monitoring)
+
+**Rate limiting features**:
+- ✅ Per-IP tracking using in-memory storage
+- ✅ Sliding window algorithm for fair usage
+- ✅ Configurable limits via environment variables
+- ✅ RFC 6585 compliant headers (`X-RateLimit-*`)
+- ✅ Detailed error responses with `retry_after`
+- ✅ Proxy-aware IP detection
+
+### 6. test_rate_limiting.py - Rate Limiting Test Suite
+
+Created comprehensive test suite covering:
+
+**TestRateLimitingFunctions class**:
+- ✅ IP detection with X-Forwarded-For and X-Real-IP headers
+- ✅ Rate limiting enabled/disabled functionality
+- ✅ Under-limit and over-limit scenarios
+- ✅ Per-IP isolation
+- ✅ Window expiry behavior
+
+**TestRateLimitingEndpoints class**:
+- ✅ Rate limit headers on all protected endpoints
+- ✅ Rate limit exceeded responses
+- ✅ Health endpoint not rate limited
+- ✅ Configuration via environment variables
+
+**TestRateLimitingConfiguration class**:
+- ✅ Custom rate limit configuration
+- ✅ Invalid configuration handling
+
+**Test Results**: All 18 tests pass ✅
+
 ## Security Benefits
 
 ### Before
@@ -124,7 +175,7 @@ curl -X POST http://localhost:8080/generate \
 ## Future Enhancements
 
 Consider adding:
-1. Rate limiting (next priority item)
+1. ~~Rate limiting~~ ✅ **COMPLETED**
 2. Request ID tracking for security auditing
 3. Logging of rejected validation attempts
 4. Token validation and sanitization
