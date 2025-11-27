@@ -6,12 +6,28 @@ import shutil
 import subprocess
 from pathlib import Path
 from flask import Flask, request, send_file, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from middleware import request_id_middleware, log_request, rate_limit_middleware
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+
+# Initialize Flask-Limiter with default limit from environment variable RATE_LIMIT (e.g., "30 per minute")
+# Initialize Flask-Limiter without global defaults.
+# Individual routes can specify their own limits if needed.
+limiter = Limiter(
+    key_func=get_remote_address,
+    default_limits=[],
+)
+
+# Apply middlewares
+request_id_middleware(app)
+log_request(app, logger)
+rate_limit_middleware(app, limiter)
 
 # Configuration
 SUPPORTED_PRECISIONS = ['fp16', 'fp32', 'int4', 'int8']

@@ -297,8 +297,43 @@ Note: Not all HuggingFace models are supported. The `/models` endpoint can help 
    - Check if the container is actually running: `docker ps`
 
 
+## Documentation Updates
+
+### Rate Limiting & Request IDs
+
+The service now includes built‑in rate limiting and a unique request identifier for each API call.
+
+**Environment Variables**
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `RATE_LIMIT` | Maximum number of requests per client IP per minute (compatible with Flask‑Limiter syntax) | `30 per minute` |
+
+**Behavior**
+
+- Every request receives an `X-Request-ID` response header containing a UUID4. This ID is also logged alongside the request details.
+- Exceeding the configured rate limit returns **HTTP 429 Too Many Requests** with a JSON error payload.
+
+**Example**
+
+```bash
+curl -i http://localhost:8080/models
+# Response includes:
+# X-Request-ID: 3f9c2d1e-8a6b-4d5e-b7a1-2f3e4c5d6b7a
+```
+
+**Testing**
+
+Run the new test suite to verify rate limiting and request‑ID functionality:
+
+```bash
+pytest test_rate_limit.py -v
+```
+
+The existing tests (`test_validation.py`) continue to validate input validation.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-This project is provided as-is for educational and development purposes. Please ensure compliance with HuggingFace's terms of service and the licenses of any models you convert. 
+This project is provided as-is for educational and development purposes. Please ensure compliance with HuggingFace's terms of service and the licenses of any models you convert.
