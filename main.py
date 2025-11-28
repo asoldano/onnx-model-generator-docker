@@ -4,8 +4,12 @@ import logging
 import tempfile
 import shutil
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
 from flask import Flask, request, send_file, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -13,12 +17,20 @@ logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
 
+# Rate limiting configuration
+limiter = Limiter(
+    app=app,
+    key_func=get_remote_address,
+    default_limits=["200 per day", "50 per hour"],
+    storage_uri="memory://"
+)
+
 # Configuration
 SUPPORTED_PRECISIONS = ['fp16', 'fp32', 'int4', 'int8']
 SUPPORTED_EXECUTION_PROVIDERS = ['cpu', 'cuda', 'rocm', 'dml', 'webgpu', 'NvTensorRtRtx']
 MAX_MODEL_SIZE = 50 * 1024 * 1024 * 1024  # 50GB limit
-TEMP_DIR = os.environ.get('TEMP_DIR', '/app/tmp')
-OUTPUT_DIR = os.environ.get('OUTPUT_DIR', '/app/outputs')
+TEMP_DIR = os.environ.get('TEMP_DIR', './tmp')
+OUTPUT_DIR = os.environ.get('OUTPUT_DIR', './outputs')
 
 # Model name validation pattern - allows alphanumeric, dots, hyphens, underscores, and forward slashes
 # Supports formats like: "gpt2", "microsoft/phi-2", "meta-llama/Llama-3.2-1B-Instruct"
@@ -34,15 +46,25 @@ VALID_COMBINATIONS = [
 ]
 
 # Ensure directories exist
-os.makedirs(TEMP_DIR, exist_ok=True)
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+try:
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+except PermissionError as e:
+    logger.error(f"Permission denied creating directories: {e}")
+    # Fallback to temporary directories if we can't create the main ones
+    import tempfile
+    TEMP_DIR = tempfile.mkdtemp(prefix='onnx_tmp_')
+    OUTPUT_DIR = tempfile.mkdtemp(prefix='onnx_output_')
+    logger.info(f"Falling back to temp directories: TEMP_DIR={TEMP_DIR}, OUTPUT_DIR={OUTPUT_DIR}")
 
-@app.route('/health', methods=['GET'])
+@app.route('/health')
+@limiter.limit("1000 per minute")  # Health checks should be less restricted
 def health_check():
     """Health check endpoint for container orchestration"""
     return jsonify({"status": "healthy", "service": "onnx-model-generator"}), 200
 
-@app.route('/generate', methods=['POST'])
+@app.route('/generate')
+@limiter.limit("10 per hour")  # Model generation is resource-intensive, limit strictly
 def generate_model():
     """Generate ONNX model from HuggingFace model"""
     try:
@@ -194,7 +216,8 @@ def generate_model():
         logger.error(f"Unexpected error: {str(e)}")
         return jsonify({"error": f"Internal server error: {str(e)}"}), 500
 
-@app.route('/models', methods=['GET'])
+@app.route('/models')
+@limiter.limit("100 per day")  # Information endpoint, moderate restriction
 def list_supported_models():
     """List supported model types, precisions, and execution providers"""
     return jsonify({

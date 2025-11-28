@@ -7,7 +7,7 @@ A Docker container for generating ONNX models from HuggingFace models using `onn
 - **REST API**: Easy-to-use endpoints for model generation
 - **Multiple Formats**: Support for different precision levels (fp32, fp16, int4, int8)
 - **Multiple Targets**: CPU and GPU optimization support
-- **Security**: Non-root user, proper permissions, token-based authentication
+- **Security**: Non-root user, proper permissions, token-based authentication, rate limiting
 - **Health Monitoring**: Health check endpoint for container monitoring
 
 ## Prerequisites
@@ -69,14 +69,17 @@ Expected response:
 ### Health Check
 - **GET** `/health`
 - Returns service status
+- **Rate Limit**: 1000 requests per minute
 
 ### List Available Models
 - **GET** `/models`
 - Returns list of supported model architectures
+- **Rate Limit**: 100 requests per day
 
 ### Generate ONNX Model
 - **POST** `/generate`
 - Converts a HuggingFace model to ONNX format
+- **Rate Limit**: 10 requests per hour
 
 #### Request Body:
 ```json
