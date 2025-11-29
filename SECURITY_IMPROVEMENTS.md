@@ -1,8 +1,8 @@
-# Security Improvements - Input Validation
+# Security Improvements - Input Validation & Rate Limiting
 
 ## Summary
 
-Added comprehensive input validation to prevent security vulnerabilities, particularly command injection and path traversal attacks.
+Added comprehensive input validation and rate limiting to prevent security vulnerabilities, particularly command injection, path traversal attacks, and denial-of-service attacks.
 
 ## Changes Made
 
@@ -62,6 +62,7 @@ Added test commands to the "Common Commands" section.
 - Potential for command injection via model parameter
 - Potential for path traversal attacks
 - No automated tests for security
+- No protection against denial-of-service attacks
 
 ### After
 - ✅ Strict validation of all model names
@@ -70,6 +71,8 @@ Added test commands to the "Common Commands" section.
 - ✅ Length limits prevent buffer-related issues
 - ✅ 12 automated tests verify security measures
 - ✅ Configuration is environment-aware for better testing
+- ✅ Rate limiting prevents abuse and DoS attacks
+- ✅ IP-based protection against brute force attacks
 
 ## Attack Vectors Now Blocked
 
@@ -121,14 +124,33 @@ curl -X POST http://localhost:8080/generate \
 }
 ```
 
+## Rate Limiting Implementation
+
+### Technical Details
+- **Library**: Flask-Limiter 3.8.0 for robust rate limiting
+- **Storage**: In-memory storage for performance (suitable for single-container deployments)
+- **Strategy**: IP-based rate limiting with different limits per endpoint
+- **Error Handling**: Graceful HTTP 429 responses with proper error formatting
+
+### Endpoint Limits
+- `/generate`: 5 requests/minute, 100 requests/hour (resource-intensive operations)
+- `/models`: 30 requests/minute, 1000 requests/hour (lightweight operations)
+- `/health`: 100 requests/minute (no effective limit for monitoring)
+
+### Security Impact
+- Prevents automated abuse and DoS attacks
+- Protects against resource exhaustion attacks
+- Ensures fair access to the service
+- Complements existing input validation measures
+
 ## Future Enhancements
 
 Consider adding:
-1. Rate limiting (next priority item)
-2. Request ID tracking for security auditing
-3. Logging of rejected validation attempts
-4. Token validation and sanitization
-5. Response size limits
+1. Request ID tracking for security auditing
+2. Logging of rejected validation attempts
+3. Token validation and sanitization
+4. Response size limits
+5. Distributed rate limiting for multi-container deployments
 
 ## Impact
 

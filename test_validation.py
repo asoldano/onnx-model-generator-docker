@@ -6,6 +6,7 @@ import pytest
 import sys
 import os
 import tempfile
+import time
 
 # Set temp directories to local paths before importing main
 os.environ['TEMP_DIR'] = tempfile.gettempdir()
@@ -80,6 +81,7 @@ class TestModelNameValidation:
                                   json={'model': invalid_value, 'precision': 'fp32'},
                                   headers={'Content-Type': 'application/json'})
             assert response.status_code == 400
+            time.sleep(0.1)  # Add delay to avoid rate limiting
 
     def test_path_traversal_attacks(self, client):
         """Test that path traversal attempts are blocked"""
@@ -100,6 +102,7 @@ class TestModelNameValidation:
                                   headers={'Content-Type': 'application/json'})
             assert response.status_code == 400, \
                 f"Malicious model name '{malicious_name}' was not blocked"
+            time.sleep(0.1)  # Add delay to avoid rate limiting
             assert 'Invalid model name' in response.json['error'] or 'path traversal' in response.json['error']
 
     def test_invalid_characters(self, client):
@@ -124,6 +127,7 @@ class TestModelNameValidation:
                                   headers={'Content-Type': 'application/json'})
             assert response.status_code == 400, \
                 f"Invalid model name '{invalid_name}' was not blocked"
+            time.sleep(0.1)  # Add delay to avoid rate limiting
             assert 'Invalid model name' in response.json['error']
 
     def test_model_name_too_long(self, client):
@@ -134,6 +138,7 @@ class TestModelNameValidation:
                               json={'model': long_name, 'precision': 'fp32'},
                               headers={'Content-Type': 'application/json'})
         assert response.status_code == 400
+        time.sleep(0.1)  # Add delay to avoid rate limiting
         assert 'too long' in response.json['error']
 
     def test_model_name_max_length_accepted(self, client):
@@ -157,6 +162,7 @@ class TestOtherValidation:
                               headers={'Content-Type': 'application/json'})
         assert response.status_code == 400
         assert 'Unsupported precision' in response.json['error']
+        time.sleep(0.1)  # Add delay to avoid rate limiting
 
     def test_invalid_execution_provider(self, client):
         """Test that invalid execution providers are rejected"""
@@ -165,6 +171,7 @@ class TestOtherValidation:
                               headers={'Content-Type': 'application/json'})
         assert response.status_code == 400
         assert 'Unsupported execution_provider' in response.json['error']
+        time.sleep(0.1)  # Add delay to avoid rate limiting
 
     def test_invalid_combination(self, client):
         """Test that invalid precision + provider combinations are rejected"""
@@ -173,12 +180,14 @@ class TestOtherValidation:
                               headers={'Content-Type': 'application/json'})
         assert response.status_code == 400
         assert 'Invalid combination' in response.json['error']
+        time.sleep(0.1)  # Add delay to avoid rate limiting
 
     def test_missing_content_type(self, client):
         """Test that non-JSON requests are rejected"""
         response = client.post('/generate', data='not json')
         assert response.status_code == 400
         assert 'Content-Type must be application/json' in response.json['error']
+        time.sleep(0.1)  # Add delay to avoid rate limiting
 
 
 if __name__ == '__main__':

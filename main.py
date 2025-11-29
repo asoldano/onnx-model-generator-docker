@@ -6,12 +6,22 @@ import shutil
 import subprocess
 from pathlib import Path
 from flask import Flask, request, send_file, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+
+# Configure rate limiting
+limiter = Limiter(
+    app=app,
+    key_func=get_remote_address,
+    default_limits=["100 per minute"],
+    storage_uri="memory://"
+)
 
 # Configuration
 SUPPORTED_PRECISIONS = ['fp16', 'fp32', 'int4', 'int8']
@@ -38,11 +48,13 @@ os.makedirs(TEMP_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 @app.route('/health', methods=['GET'])
+@limiter.limit("100 per minute")
 def health_check():
     """Health check endpoint for container orchestration"""
     return jsonify({"status": "healthy", "service": "onnx-model-generator"}), 200
 
 @app.route('/generate', methods=['POST'])
+@limiter.limit("5 per minute; 100 per hour")
 def generate_model():
     """Generate ONNX model from HuggingFace model"""
     try:
@@ -195,6 +207,7 @@ def generate_model():
         return jsonify({"error": f"Internal server error: {str(e)}"}), 500
 
 @app.route('/models', methods=['GET'])
+@limiter.limit("30 per minute; 1000 per hour")
 def list_supported_models():
     """List supported model types, precisions, and execution providers"""
     return jsonify({

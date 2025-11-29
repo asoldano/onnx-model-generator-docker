@@ -32,8 +32,14 @@ This is a Dockerized REST API service that converts HuggingFace models to ONNX f
 # Run validation tests
 pytest test_validation.py -v
 
+# Run rate limiting tests
+pytest test_rate_limiting.py -v
+
+# Run all tests
+pytest test_validation.py test_rate_limiting.py -v
+
 # Run with coverage
-pytest test_validation.py --cov=main --cov-report=term
+pytest test_validation.py test_rate_limiting.py --cov=main --cov-report=term
 ```
 
 ### Build Docker image
@@ -56,6 +62,26 @@ TOKEN=$(cat myhftoken) && curl -X POST http://127.0.0.1:8080/generate \
   -H "Content-Type: application/json" \
   -d "{\"model\": \"TinyLlama/TinyLlama-1.1B-Chat-v1.0\", \"precision\": \"int4\", \"execution_provider\": \"cpu\", \"token\": \"$TOKEN\"}" \
   -o tinyllama_int4_model.zip
+```
+
+### Test Rate Limiting
+```bash
+# Test rate limiting on /generate endpoint (5 requests per minute)
+for i in {1..6}; do
+  echo "Request $i:"
+  curl -X POST http://127.0.0.1:8080/generate \
+    -H "Content-Type: application/json" \
+    -d "{\"model\": \"TinyLlama/TinyLlama-1.1B-Chat-v1.0\", \"precision\": \"int4\"}" \
+    -w "HTTP Status: %{http_code}\n"
+  sleep 0.2
+done
+
+# Test rate limiting on /models endpoint (30 requests per minute)
+for i in {1..35}; do
+  echo "Request $i:"
+  curl http://127.0.0.1:8080/models -w "HTTP Status: %{http_code}\n"
+  sleep 0.1
+done
 ```
 
 ### Run Python test suite

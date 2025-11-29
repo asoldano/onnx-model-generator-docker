@@ -8,6 +8,7 @@ A Docker container for generating ONNX models from HuggingFace models using `onn
 - **Multiple Formats**: Support for different precision levels (fp32, fp16, int4, int8)
 - **Multiple Targets**: CPU and GPU optimization support
 - **Security**: Non-root user, proper permissions, token-based authentication
+- **Rate Limiting**: Protection against abuse with configurable rate limits
 - **Health Monitoring**: Health check endpoint for container monitoring
 
 ## Prerequisites
@@ -94,6 +95,15 @@ Expected response:
 - `execution_provider` (optional): Target execution provider - `cpu`, `cuda`, `dml` (default: `cpu`)
 - `token` (required): HuggingFace access token
 
+#### Rate Limiting
+
+This endpoint is protected by rate limiting to prevent abuse:
+- **5 requests per minute** per IP address
+- **100 requests per hour** per IP address
+- Exceeding the limit results in HTTP 429 (Too Many Requests) response
+
+Rate limiting is IP-based and applies to authenticated and unauthenticated requests equally.
+
 ## Usage Examples
 
 ### Generate a Model with Default Settings (fp32)
@@ -129,6 +139,13 @@ curl -X POST http://127.0.0.1:8080/generate \
 ```bash
 curl http://127.0.0.1:8080/models
 ```
+
+#### Rate Limiting
+
+This endpoint is protected by rate limiting:
+- **30 requests per minute** per IP address
+- **1000 requests per hour** per IP address
+- Exceeding the limit results in HTTP 429 (Too Many Requests) response
 
 ## Testing the Container
 
@@ -231,12 +248,49 @@ docker rm onnx-generator
 docker exec -it onnx-generator /bin/bash
 ```
 
+## Rate Limiting
+
+The service implements rate limiting to prevent abuse and ensure fair usage:
+
+### Endpoint-Specific Limits
+
+| Endpoint | Per Minute | Per Hour | Purpose |
+|----------|------------|----------|---------|
+| `/generate` | 5 requests | 100 requests | Resource protection |
+| `/models` | 30 requests | 1000 requests | API discovery |
+| `/health` | 100 requests | No limit | Health monitoring |
+
+### Behavior
+
+- **IP-based**: Limits are applied per IP address
+- **Graceful degradation**: Returns HTTP 429 (Too Many Requests) when limits are exceeded
+- **Immediate reset**: Limits reset immediately after the time window expires
+- **Applies to all**: Both authenticated and unauthenticated requests are counted
+
+### Response Headers
+
+When rate limits are active, responses include rate limit information:
+- `X-RateLimit-Limit`: Current limit for the time window
+- `X-RateLimit-Remaining`: Remaining requests in the current window
+- `X-RateLimit-Reset`: Unix timestamp when the limit resets
+
+### Error Response
+
+When rate limited, the service returns:
+```json
+{
+  "error": "Rate limit exceeded"
+}
+```
+With HTTP status code 429.
+
 ## Security Considerations
 
 - **Token Security**: Never embed tokens in the Docker image. Always pass them via API parameters.
 - **Non-root User**: The container runs as a non-root user (`appuser`) for security.
 - **File Permissions**: Proper file permissions are set to prevent unauthorized access.
 - **Network**: The service only exposes necessary ports (8080 for API).
+- **Rate Limiting**: Prevents abuse and DoS attacks through configurable limits.
 
 ## Supported Models
 
