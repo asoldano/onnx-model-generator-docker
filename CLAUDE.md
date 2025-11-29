@@ -32,8 +32,11 @@ This is a Dockerized REST API service that converts HuggingFace models to ONNX f
 # Run validation tests
 pytest test_validation.py -v
 
-# Run with coverage
-pytest test_validation.py --cov=main --cov-report=term
+# Run rate limiting tests
+pytest test_rate_limiting.py -v
+
+# Run all tests with coverage
+pytest test_validation.py test_rate_limiting.py --cov=main --cov-report=term
 ```
 
 ### Build Docker image
@@ -102,3 +105,37 @@ docker stop onnx-generator && docker rm onnx-generator
 **Connection refused with localhost**: If using podman, use `127.0.0.1:8080` instead of `localhost:8080`
 
 **Invalid precision/provider combo**: Check `VALID_COMBINATIONS` in main.py:23-28. Not all combinations are supported by onnxruntime-genai.
+
+## Rate Limiting
+
+**Implementation**: Uses Flask-Limiter with hybrid IP/token-based rate limiting
+- IP-based limits for unauthenticated requests
+- Token-based limits (higher) for authenticated requests
+- Different limits per endpoint based on resource intensity
+
+**Default limits**:
+- `/generate`: 5/hour (unauth), 20/hour (auth)
+- `/models`: 30/minute
+- `/health`: 60/minute
+
+**Environment variables**:
+- `RATELIMIT_ENABLED`: Enable/disable rate limiting
+- `RATELIMIT_STORAGE_URL`: Storage backend (memory:// or redis://)
+- `RATELIMIT_GENERATE_UNAUTH`: Generate endpoint unauthenticated limit
+- `RATELIMIT_GENERATE_AUTH`: Generate endpoint authenticated limit
+- `RATELIMIT_MODELS`: Models endpoint limit
+- `RATELIMIT_HEALTH`: Health endpoint limit
+
+**Testing rate limiting**:
+```bash
+# Test unauthenticated rate limiting
+for i in {1..6}; do curl -X POST http://localhost:8080/generate \
+  -H "Content-Type: application/json" \
+  -d '{"model": "gpt2", "precision": "fp32"}'; done
+
+# Test authenticated rate limiting (higher limits)
+TOKEN=$(cat myhftoken)
+for i in {1..21}; do curl -X POST http://localhost:8080/generate \
+  -H "Content-Type: application/json" \
+  -d "{\"model\": \"gpt2\", \"precision\": \"fp32\", \"token\": \"$TOKEN\"}"; done
+```

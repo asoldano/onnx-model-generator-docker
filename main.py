@@ -6,12 +6,50 @@ import shutil
 import subprocess
 from pathlib import Path
 from flask import Flask, request, send_file, jsonify
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
+
+# Rate limiting configuration
+RATELIMIT_ENABLED = os.environ.get('RATELIMIT_ENABLED', 'true').lower() == 'true'
+RATELIMIT_STORAGE_URL = os.environ.get('RATELIMIT_STORAGE_URL', 'memory://')
+RATELIMIT_DEFAULT = os.environ.get('RATELIMIT_DEFAULT', '30/hour')
+RATELIMIT_GENERATE_UNAUTH = os.environ.get('RATELIMIT_GENERATE_UNAUTH', '5/hour')
+RATELIMIT_GENERATE_AUTH = os.environ.get('RATELIMIT_GENERATE_AUTH', '20/hour')
+RATELIMIT_MODELS = os.environ.get('RATELIMIT_MODELS', '30/minute')
+RATELIMIT_HEALTH = os.environ.get('RATELIMIT_HEALTH', '60/minute')
+
+# Initialize rate limiter
+def get_key_func():
+    """
+    Custom key function for rate limiting.
+    Uses IP address, but if a valid HF token is provided, uses token hash for higher limits.
+    """
+    if request and request.json and 'token' in request.json:
+        token = request.json.get('token', '')
+        if token and token.startswith('hf_'):  # Basic token validation
+            # Use token hash for authenticated users
+            import hashlib
+            token_hash = hashlib.sha256(token.encode()).hexdigest()[:16]
+            return f"token:{token_hash}"
+    
+    # Default to IP address for unauthenticated requests
+    return get_remote_address()
+
+if RATELIMIT_ENABLED:
+    limiter = Limiter(
+        app=app,
+        key_func=get_key_func,
+        storage_uri=RATELIMIT_STORAGE_URL,
+        default_limits=[RATELIMIT_DEFAULT]
+    )
+else:
+    limiter = None
 
 # Configuration
 SUPPORTED_PRECISIONS = ['fp16', 'fp32', 'int4', 'int8']
@@ -34,15 +72,53 @@ VALID_COMBINATIONS = [
 ]
 
 # Ensure directories exist
-os.makedirs(TEMP_DIR, exist_ok=True)
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+try:
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+except PermissionError:
+    # If we can't create the directories (e.g., when testing outside Docker),
+    # use temporary directories instead
+    TEMP_DIR_GLOBAL = tempfile.gettempdir()
+    OUTPUT_DIR_GLOBAL = tempfile.gettempdir()
+else:
+    TEMP_DIR_GLOBAL = TEMP_DIR
+    OUTPUT_DIR_GLOBAL = OUTPUT_DIR
 
 @app.route('/health', methods=['GET'])
 def health_check():
     """Health check endpoint for container orchestration"""
     return jsonify({"status": "healthy", "service": "onnx-model-generator"}), 200
 
+# Create a custom decorator that applies different limits based on authentication
+def rate_limit_by_auth(unauth_limit, auth_limit):
+    """Decorator that applies different rate limits based on authentication"""
+    def decorator(f):
+        def decorated_function(*args, **kwargs):
+            # Check if this is an authenticated request
+            if request.is_json:
+                params = request.get_json()
+                hf_token = params.get('token') if params else None
+                is_authenticated = hf_token and hf_token.startswith('hf_')
+            else:
+                is_authenticated = False
+            
+            # Apply appropriate rate limit
+            if limiter:
+                limit = auth_limit if is_authenticated else unauth_limit
+                # Use Flask-Limiter's limit method
+                limited_func = limiter.limit(limit)(f)
+                return limited_func(*args, **kwargs)
+            else:
+                return f(*args, **kwargs)
+        
+        # Preserve the original function's metadata
+        decorated_function.__name__ = f.__name__
+        decorated_function.__doc__ = f.__doc__
+        return decorated_function
+    return decorator
+
 @app.route('/generate', methods=['POST'])
+@rate_limit_by_auth(RATELIMIT_GENERATE_UNAUTH, RATELIMIT_GENERATE_AUTH)
 def generate_model():
     """Generate ONNX model from HuggingFace model"""
     try:
@@ -107,7 +183,7 @@ def generate_model():
         logger.info(f"Generating ONNX model for {model_name} with precision {precision} and execution provider {execution_provider}")
         
         # Create temporary directory for this request
-        with tempfile.TemporaryDirectory(dir=TEMP_DIR) as temp_dir:
+        with tempfile.TemporaryDirectory(dir=TEMP_DIR_GLOBAL) as temp_dir:
             output_path = os.path.join(temp_dir, 'model_output')
             
             # Build the command
@@ -212,6 +288,14 @@ def list_supported_models():
         "default_execution_provider": "cpu",
         "token_info": "Some models require a HuggingFace token. Pass it as 'token' parameter in the request."
     })
+
+@app.errorhandler(429)
+def ratelimit_handler(e):
+    """Handle rate limit exceeded errors"""
+    return jsonify({
+        "error": "Rate limit exceeded",
+        "message": str(e.description) if hasattr(e, 'description') else "Too many requests. Please try again later."
+    }), 429
 
 @app.errorhandler(404)
 def not_found(error):

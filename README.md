@@ -8,6 +8,7 @@ A Docker container for generating ONNX models from HuggingFace models using `onn
 - **Multiple Formats**: Support for different precision levels (fp32, fp16, int4, int8)
 - **Multiple Targets**: CPU and GPU optimization support
 - **Security**: Non-root user, proper permissions, token-based authentication
+- **Rate Limiting**: Configurable rate limits to prevent API abuse
 - **Health Monitoring**: Health check endpoint for container monitoring
 
 ## Prerequisites
@@ -237,6 +238,7 @@ docker exec -it onnx-generator /bin/bash
 - **Non-root User**: The container runs as a non-root user (`appuser`) for security.
 - **File Permissions**: Proper file permissions are set to prevent unauthorized access.
 - **Network**: The service only exposes necessary ports (8080 for API).
+- **Rate Limiting**: API endpoints are rate-limited to prevent abuse. See Rate Limiting section for details.
 
 ## Supported Models
 
@@ -293,9 +295,84 @@ Note: Not all HuggingFace models are supported. The `/models` endpoint can help 
    - Verify port 8080 is not already in use
 
 6. **Connection Refused or Broken**:
-   - If using podman, try `127.0.0.1:8080` instead of `localhost:8080`
-   - Check if the container is actually running: `docker ps`
+  - If using podman, try `127.0.0.1:8080` instead of `localhost:8080`
+  - Check if the container is actually running: `docker ps`
 
+## Rate Limiting
+
+The service implements rate limiting to prevent API abuse and ensure fair usage. Rate limits are applied differently based on authentication status and endpoint.
+
+### Default Rate Limits
+
+- **Generate endpoint** (`/generate`):
+- Unauthenticated requests: 5 requests per hour
+- Authenticated requests (with valid HF token): 20 requests per hour
+- **Models endpoint** (`/models`): 30 requests per minute
+- **Health endpoint** (`/health`): 60 requests per minute
+
+### Configuring Rate Limits
+
+Rate limits can be configured via environment variables when running the container:
+
+```bash
+docker run -d \
+--name onnx-generator \
+-p 8080:8080 \
+-e RATELIMIT_GENERATE_UNAUTH="10/hour" \
+-e RATELIMIT_GENERATE_AUTH="50/hour" \
+-e RATELIMIT_MODELS="60/minute" \
+-e RATELIMIT_HEALTH="120/minute" \
+onnx-model-generator-service:latest
+```
+
+### Available Environment Variables
+
+- `RATELIMIT_ENABLED`: Enable/disable rate limiting (default: true)
+- `RATELIMIT_STORAGE_URL`: Storage backend (default: memory://)
+- `RATELIMIT_DEFAULT`: Default rate limit (default: 30/hour)
+- `RATELIMIT_GENERATE_UNAUTH`: Generate endpoint unauthenticated limit (default: 5/hour)
+- `RATELIMIT_GENERATE_AUTH`: Generate endpoint authenticated limit (default: 20/hour)
+- `RATELIMIT_MODELS`: Models endpoint limit (default: 30/minute)
+- `RATELIMIT_HEALTH`: Health endpoint limit (default: 60/minute)
+
+### Rate Limit Response
+
+When a rate limit is exceeded, the API returns a 429 status code:
+
+```json
+{
+"error": "Rate limit exceeded",
+"message": "Rate limit of 5/hour exceeded. Please try again later."
+}
+```
+
+### Benefits of Authentication
+
+Providing a valid HuggingFace token in your requests:
+- Increases your rate limit on the `/generate` endpoint (4x higher)
+- Allows access to private/restricted models
+- Ensures more reliable service during high demand
+
+### Testing Rate Limiting
+
+You can test the rate limiting functionality:
+
+```bash
+# Test rate limiting (will hit the limit after 5 requests)
+for i in {1..6}; do
+curl -w "\nStatus: %{http_code}\n" -X POST http://127.0.0.1:8080/generate \
+  -H "Content-Type: application/json" \
+  -d '{"model": "gpt2", "precision": "fp32"}'
+done
+
+# Test with higher limit (using token)
+TOKEN=$(cat myhftoken)
+for i in {1..21}; do
+curl -w "\nStatus: %{http_code}\n" -X POST http://127.0.0.1:8080/generate \
+  -H "Content-Type: application/json" \
+  -d "{\"model\": \"gpt2\", \"precision\": \"fp32\", \"token\": \"$TOKEN\"}"
+done
+```
 
 ## License
 
